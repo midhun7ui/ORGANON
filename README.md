@@ -5,12 +5,8 @@ framework built in Python.
 
 ## Architecture
 
-```{=html}
-<!-- Keep the existing ORGANON architecture image directly below this heading. -->
-```
-```{=html}
-<!-- Example: ![ORGANON Architecture](docs/Architecture/architecture.png) -->
-```
+![ORGANON System Architecture](docs/assets/Visual%20Architecture.jpeg)
+
 ## Installation & Quick Start
 
 ### Prerequisites
