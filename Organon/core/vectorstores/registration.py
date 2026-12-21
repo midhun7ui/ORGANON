@@ -4,10 +4,15 @@ ORGANON - Vector Store Registration
 Registers vector store providers with the ORGANON registry.
 """
 
+from typing import Any
+
 from core.registry import Registry
 from core.vectorstores.base import VectorStore
 from core.vectorstores.providers.chroma import ChromaVectorStore
-from typing import Any
+from core.vectorstores.providers.faiss import FAISSVectorStore
+from core.vectorstores.providers.pinecone import PineconeVectorStore
+from core.vectorstores.providers.qdrant import QdrantVectorStore
+from core.vectorstores.providers.weaviate import WeaviateVectorStore
 
 
 def register_vector_stores(registry: Registry) -> None:
@@ -17,6 +22,26 @@ def register_vector_stores(registry: Registry) -> None:
         category="vector_store",
         name="chroma",
         provider=ChromaVectorStore,
+    )
+    registry.register(
+        category="vector_store",
+        name="qdrant",
+        provider=QdrantVectorStore,
+    )
+    registry.register(
+        category="vector_store",
+        name="pinecone",
+        provider=PineconeVectorStore,
+    )
+    registry.register(
+        category="vector_store",
+        name="weaviate",
+        provider=WeaviateVectorStore,
+    )
+    registry.register(
+        category="vector_store",
+        name="faiss",
+        provider=FAISSVectorStore,
     )
 
 

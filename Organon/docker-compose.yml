@@ -1,4 +1,3 @@
-
 services:
   chroma:
     image: chromadb/chroma:1.4.1
@@ -13,18 +12,18 @@ services:
     image: postgres:17
     container_name: organon-postgres
     environment:
-      POSTGRES_USER: organon
-      POSTGRES_PASSWORD: ${ORGANON_DB_PASSWORD:?Set ORGANON_DB_PASSWORD first}
-      POSTGRES_DB: organon
+      POSTGRES_USER: ${ORGANON_DB_USER:-organon}
+      POSTGRES_PASSWORD: ${ORGANON_DB_PASSWORD:-organon-local-dev-password}
+      POSTGRES_DB: ${ORGANON_DB_NAME:-organon}
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:${ORGANON_DB_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U organon -d organon"]
-      interval: 10s
+      test: ["CMD-SHELL", "pg_isready -U ${ORGANON_DB_USER:-organon} -d ${ORGANON_DB_NAME:-organon}"]
+      interval: 5s
       timeout: 5s
-      retries: 5
+      retries: 10
     restart: unless-stopped
 
 volumes:

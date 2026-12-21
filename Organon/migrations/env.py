@@ -6,12 +6,19 @@ from pathlib import Path
 from logging.config import fileConfig
 
 from alembic import context
+from dotenv import load_dotenv
 from sqlalchemy import pool
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
 # Add ORGANON package directory to Python path
 PACKAGE_ROOT = Path(__file__).resolve().parents[1]
+PROJECT_ROOT = PACKAGE_ROOT.parent
 sys.path.insert(0, str(PACKAGE_ROOT))
+
+# Load organon.env as a fallback without overriding explicit environment variables
+ENV_FILE = PROJECT_ROOT / "organon.env"
+if ENV_FILE.is_file():
+    load_dotenv(ENV_FILE, override=False)
 
 # Import ORGANON database models
 from core.metadata.providers.postgresql.models import Base

@@ -1,0 +1,77 @@
+services:
+  postgres:
+    image: postgres:17
+    container_name: organon-postgres
+    environment:
+      POSTGRES_USER: ${ORGANON_DB_USER:-organon}
+      POSTGRES_PASSWORD: ${ORGANON_DB_PASSWORD:-organon-local-dev-password}
+      POSTGRES_DB: ${ORGANON_DB_NAME:-organon}
+    ports:
+      - "127.0.0.1:${ORGANON_DB_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${ORGANON_DB_USER:-organon} -d ${ORGANON_DB_NAME:-organon}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  chroma:
+    image: chromadb/chroma:1.4.1
+    container_name: organon-chroma
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - chroma_data:/data
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    container_name: organon-redis
+    profiles: ["cache"]
+    ports:
+      - "127.0.0.1:${ORGANON_REDIS_PORT:-6380}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+  organon-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: organon-api
+    depends_on:
+      postgres:
+        condition: service_healthy
+      chroma:
+        condition: service_started
+    environment:
+      ORGANON_DATABASE_URL: postgresql+asyncpg://${ORGANON_DB_USER:-organon}:${ORGANON_DB_PASSWORD:-organon-local-dev-password}@postgres:5432/${ORGANON_DB_NAME:-organon}
+      ORGANON_CHROMA_HOST: chroma
+      ORGANON_CHROMA_COLLECTION: ${ORGANON_CHROMA_COLLECTION:-organon}
+      ORGANON_API_KEY: ${ORGANON_API_KEY:-organon-local-dev-key}
+      ORGANON_LLM_BASE_URL: ${ORGANON_LLM_BASE_URL:-http://host.docker.internal:11434/v1}
+      ORGANON_LLM_MODEL: ${ORGANON_LLM_MODEL:-llama3.2}
+      ORGANON_LLM_API_KEY: ${ORGANON_LLM_API_KEY:-ollama}
+      ORGANON_CONFIG_PATH: /app/config.yaml
+      ORGANON_RUN_MIGRATIONS: "true"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "127.0.0.1:${ORGANON_API_PORT:-8080}:8080"
+    volumes:
+      - ./config.local.yaml:/app/config.yaml:ro
+      - hf_cache:/home/organon/.cache/huggingface
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  chroma_data:
+  redis_data:
+  hf_cache:

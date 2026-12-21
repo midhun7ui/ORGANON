@@ -8,6 +8,9 @@ from typing import Any
 
 from core.registry import Registry
 from core.embeddings.base import EmbeddingProvider
+from core.embeddings.providers.openai_compatible import (
+    OpenAICompatibleEmbeddingProvider,
+)
 from core.embeddings.providers.sentence_transformers import (
     SentenceTransformerProvider,
 )
@@ -19,6 +22,16 @@ def register_embedding_providers(registry: Registry) -> None:
         category="embedding",
         name="sentence_transformers",
         provider=SentenceTransformerProvider,
+    )
+    registry.register(
+        category="embedding",
+        name="openai_compatible",
+        provider=OpenAICompatibleEmbeddingProvider,
+    )
+    registry.register(
+        category="embedding",
+        name="openai",
+        provider=OpenAICompatibleEmbeddingProvider,
     )
 
 

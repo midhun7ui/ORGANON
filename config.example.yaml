@@ -8,7 +8,7 @@ metadata_store:
 vector_store:
   provider: chroma
   config:
-    host: localhost
+    host: ${ORGANON_CHROMA_HOST:-localhost}
     port: 8000
     collection_name: organon
 
@@ -17,3 +17,42 @@ embedding:
   config:
     model_name: sentence-transformers/all-MiniLM-L6-v2
     device: cpu
+
+# Optional LLM, Retrieval, Cache, Ingestion, Pipeline, Security & Tenant Overrides:
+# ingestion:
+#   chunker:
+#     provider: recursive
+#     config:
+#       chunk_size: 1000
+#       overlap: 100
+#   preprocessors: [security_scanner, pii_redaction, text_normalizer]
+#   max_concurrency: 4
+#
+# retrieval:
+#   mode: hybrid
+#   default_top_k: 5
+#   reranker:
+#     provider: lexical
+#     config: {}
+#   rerank_depth: 15
+#   min_relevance_score: 0.3
+#   semantic_cache_enabled: true
+#
+# llm:
+#   provider: ollama
+#   config:
+#     model: llama3.1
+#
+# cache:
+#   provider: in_memory
+#   config:
+#     default_ttl_seconds: 300
+#
+# pipeline:
+#   default_temperature: 0.2
+#   evaluate_responses: true
+#
+# tenants:
+#   acme:
+#     default_top_k: 8
+#     min_relevance_score: 0.45

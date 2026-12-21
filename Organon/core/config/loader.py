@@ -15,6 +15,11 @@ from core.exceptions import ConfigurationError
 from core.config.schema import (
     OrganonConfig,
     ProviderConfig,
+    IngestionConfig,
+    RetrievalConfig,
+    SecurityConfig,
+    PipelineConfig,
+    TenantConfig,
     ObservabilityConfig,
     ObservabilityProviderConfig,
 )
@@ -70,6 +75,174 @@ def parse_observability_provider(
     return provider_config
 
 
+def parse_ingestion_config(data: Any) -> IngestionConfig:
+    """Parse optional ingestion pipeline configuration."""
+
+    if not isinstance(data, dict):
+        raise ValueError("Ingestion configuration must be a dictionary.")
+
+    ingestion = IngestionConfig()
+
+    if "default_loader" in data:
+        ingestion.default_loader = data["default_loader"]
+
+    if "chunker" in data:
+        chunker_data = data["chunker"]
+        if not isinstance(chunker_data, dict):
+            raise ValueError("Ingestion chunker configuration must be a dictionary.")
+        ingestion.chunker = ProviderConfig(**chunker_data)
+
+    if "preprocessors" in data:
+        ingestion.preprocessors = data["preprocessors"]
+
+    if "max_concurrency" in data:
+        ingestion.max_concurrency = data["max_concurrency"]
+
+    if "embedding_batch_size" in data:
+        ingestion.embedding_batch_size = data["embedding_batch_size"]
+
+    if "max_embedding_concurrency" in data:
+        ingestion.max_embedding_concurrency = data["max_embedding_concurrency"]
+
+    if "upsert_batch_size" in data:
+        ingestion.upsert_batch_size = data["upsert_batch_size"]
+
+    ingestion.validate()
+    return ingestion
+
+
+def parse_retrieval_config(data: Any) -> RetrievalConfig:
+    """Parse optional retrieval and context pipeline configuration."""
+
+    if not isinstance(data, dict):
+        raise ValueError("Retrieval configuration must be a dictionary.")
+
+    retrieval = RetrievalConfig()
+
+    if "mode" in data:
+        retrieval.mode = data["mode"]
+    if "default_top_k" in data:
+        retrieval.default_top_k = data["default_top_k"]
+    if "oversample_factor" in data:
+        retrieval.oversample_factor = data["oversample_factor"]
+    if "reranker" in data and data["reranker"] is not None:
+        if not isinstance(data["reranker"], dict):
+            raise ValueError("Retrieval reranker configuration must be a dictionary.")
+        retrieval.reranker = ProviderConfig(**data["reranker"])
+    if "rerank_depth" in data:
+        retrieval.rerank_depth = data["rerank_depth"]
+    if "reranker_top_n" in data:
+        retrieval.reranker_top_n = data["reranker_top_n"]
+    if "deduplicate_before_rerank" in data:
+        retrieval.deduplicate_before_rerank = data["deduplicate_before_rerank"]
+    if "retrieval_timeout_seconds" in data:
+        retrieval.retrieval_timeout_seconds = data["retrieval_timeout_seconds"]
+    if "min_relevance_score" in data:
+        retrieval.min_relevance_score = data["min_relevance_score"]
+    if "max_context_chars" in data:
+        retrieval.max_context_chars = data["max_context_chars"]
+    if "enforce_version_check" in data:
+        retrieval.enforce_version_check = data["enforce_version_check"]
+    if "strict_prompt_injection" in data:
+        retrieval.strict_prompt_injection = data["strict_prompt_injection"]
+    if "semantic_cache_enabled" in data:
+        retrieval.semantic_cache_enabled = data["semantic_cache_enabled"]
+    if "semantic_cache_threshold" in data:
+        retrieval.semantic_cache_threshold = data["semantic_cache_threshold"]
+    if "semantic_cache_ttl_seconds" in data:
+        retrieval.semantic_cache_ttl_seconds = data["semantic_cache_ttl_seconds"]
+    if "semantic_cache_max_entries" in data:
+        retrieval.semantic_cache_max_entries = data["semantic_cache_max_entries"]
+    if "insufficient_context_message" in data:
+        retrieval.insufficient_context_message = data["insufficient_context_message"]
+
+    retrieval.validate()
+    return retrieval
+
+
+def parse_security_config(data: Any) -> SecurityConfig:
+    """Parse optional cross-cutting security configuration."""
+
+    if not isinstance(data, dict):
+        raise ValueError("Security configuration must be a dictionary.")
+
+    security = SecurityConfig()
+
+    if "require_tls" in data:
+        security.require_tls = data["require_tls"]
+    if "redact_query_pii" in data:
+        security.redact_query_pii = data["redact_query_pii"]
+    if "redact_query_secrets" in data:
+        security.redact_query_secrets = data["redact_query_secrets"]
+    if "audit_logging" in data:
+        security.audit_logging = data["audit_logging"]
+    for provider_field in ("authentication", "authorization", "resource_authorization"):
+        if provider_field in data and data[provider_field] is not None:
+            if not isinstance(data[provider_field], dict):
+                raise ValueError(f"Security {provider_field} configuration must be a dictionary.")
+            setattr(security, provider_field, ProviderConfig(**data[provider_field]))
+
+    security.validate()
+    return security
+
+
+def parse_pipeline_config(data: Any) -> PipelineConfig:
+    """Parse optional pipeline customization configuration."""
+
+    if not isinstance(data, dict):
+        raise ValueError("Pipeline configuration must be a dictionary.")
+
+    pipeline = PipelineConfig()
+
+    if "default_system_prompt" in data:
+        pipeline.default_system_prompt = data["default_system_prompt"]
+    if "default_temperature" in data:
+        pipeline.default_temperature = data["default_temperature"]
+    if "default_max_tokens" in data:
+        pipeline.default_max_tokens = data["default_max_tokens"]
+    if "evaluate_responses" in data:
+        pipeline.evaluate_responses = data["evaluate_responses"]
+
+    pipeline.validate()
+    return pipeline
+
+
+def parse_tenants_config(data: Any) -> dict[str, TenantConfig]:
+    """Parse optional per-tenant override configurations."""
+
+    if not isinstance(data, dict):
+        raise ValueError("Tenants configuration must be a dictionary.")
+
+    tenants: dict[str, TenantConfig] = {}
+    for tenant_id, raw_cfg in data.items():
+        if not isinstance(raw_cfg, dict):
+            raise ValueError(f"Configuration for tenant '{tenant_id}' must be a dictionary.")
+
+        tenant_cfg = TenantConfig()
+        for field_name in (
+            "default_top_k",
+            "min_relevance_score",
+            "rerank_depth",
+            "reranker_top_n",
+            "system_prompt",
+            "temperature",
+            "max_tokens",
+            "preprocessors",
+        ):
+            if field_name in raw_cfg:
+                setattr(tenant_cfg, field_name, raw_cfg[field_name])
+
+        if "chunker" in raw_cfg and raw_cfg["chunker"] is not None:
+            if not isinstance(raw_cfg["chunker"], dict):
+                raise ValueError(f"Chunker configuration for tenant '{tenant_id}' must be a dictionary.")
+            tenant_cfg.chunker = ProviderConfig(**raw_cfg["chunker"])
+
+        tenant_cfg.validate()
+        tenants[tenant_id] = tenant_cfg
+
+    return tenants
+
+
 def parse_config(data: dict[str, Any]) -> OrganonConfig:
     """Convert configuration data into an OrganonConfig object."""
 
@@ -109,12 +282,46 @@ def parse_config(data: dict[str, Any]) -> OrganonConfig:
             ),
         )
 
+        # Extract optional ingestion configuration.
+        ingestion_data = data.get("ingestion", {})
+        ingestion = parse_ingestion_config(ingestion_data)
+
+        # Extract optional retrieval, security, pipeline, and tenant configurations.
+        retrieval_data = data.get("retrieval", {})
+        retrieval = parse_retrieval_config(retrieval_data)
+        security = parse_security_config(data.get("security", {}))
+        pipeline = parse_pipeline_config(data.get("pipeline", {}))
+        tenants = parse_tenants_config(data.get("tenants", {}))
+
+        # Extract optional LLM configuration.
+        llm = None
+        if "llm" in data and data["llm"] is not None:
+            llm_data = data["llm"]
+            if not isinstance(llm_data, dict):
+                raise ValueError("LLM configuration must be a dictionary.")
+            llm = ProviderConfig(**llm_data)
+
+        # Extract optional cache configuration.
+        cache = None
+        if "cache" in data and data["cache"] is not None:
+            cache_data = data["cache"]
+            if not isinstance(cache_data, dict):
+                raise ValueError("Cache configuration must be a dictionary.")
+            cache = ProviderConfig(**cache_data)
+
         # Create the main application configuration.
         config = OrganonConfig(
             metadata_store=metadata_store,
             vector_store=vector_store,
             embedding=embedding,
             observability=observability,
+            ingestion=ingestion,
+            retrieval=retrieval,
+            security=security,
+            pipeline=pipeline,
+            tenants=tenants,
+            llm=llm,
+            cache=cache,
         )
 
         # Validate the complete configuration.
@@ -131,20 +338,28 @@ def resolve_environment_variables(data: Any) -> Any:
 
     if isinstance(data, dict):
         return {
-            key: resolve_environment_variables(value) for key, value in data.items()
+            (
+                resolve_environment_variables(key)
+                if isinstance(key, str)
+                else key
+            ): resolve_environment_variables(value)
+            for key, value in data.items()
         }
 
     if isinstance(data, list):
         return [resolve_environment_variables(item) for item in data]
 
     if isinstance(data, str):
-        pattern = r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}"
+        pattern = r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}"
 
         def replace(match: re.Match) -> str:
             variable = match.group(1)
+            default_value = match.group(2)
             value = os.environ.get(variable)
 
             if value is None:
+                if default_value is not None:
+                    return default_value
                 raise ConfigurationError(
                     f"Environment variable '{variable}' is not set."
                 )

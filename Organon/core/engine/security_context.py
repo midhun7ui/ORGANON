@@ -1,4 +1,3 @@
-
 """
 ORGANON - Security Context
 
@@ -30,4 +29,3 @@ class SecurityContext:
             permissions=frozenset(user.permissions),
             roles=frozenset(user.roles),
         )
-    

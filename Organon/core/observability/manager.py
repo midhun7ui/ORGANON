@@ -62,6 +62,15 @@ class ObservabilityManager:
 
             self.tracer = provider_factory(**self.config.tracing.config)
 
+        # Initialize the configured metrics provider.
+        if self.config.metrics.enabled:
+            provider_factory = self.registry.get(
+                category="metrics",
+                name=self.config.metrics.provider,
+            )
+
+            self.metrics = provider_factory(**self.config.metrics.config)
+
         self._initialized = True
         # Validate observability configuration.
         self.config.validate()

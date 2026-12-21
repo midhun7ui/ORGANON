@@ -5,7 +5,74 @@ Provides shared validation for vector store operations.
 """
 
 import math
+import uuid
+from typing import Any
+
+from core.exceptions import SecurityError
 from core.validation import validate_metadata
+
+RESERVED_VECTOR_METADATA_FIELDS = frozenset(
+    {
+        "tenant_id",
+        "organon_document_id",
+        "organon_document_text",
+    }
+)
+
+
+def validate_tenant_id(tenant_id: str) -> None:
+    """Reject missing or blank tenant identifiers."""
+
+    if not isinstance(tenant_id, str) or not tenant_id.strip():
+        raise ValueError("tenant_id cannot be empty.")
+
+
+def make_tenant_point_uuid(tenant_id: str, document_id: str) -> str:
+    """Generate a deterministic UUID scoped to a tenant and document ID."""
+
+    return str(
+        uuid.uuid5(
+            uuid.NAMESPACE_URL,
+            f"organon:{len(tenant_id)}:{tenant_id}:{document_id}",
+        )
+    )
+
+
+def prepare_secured_metadatas(
+    ids: list[str],
+    metadatas: list[dict[str, Any]] | None,
+    *,
+    tenant_id: str,
+) -> list[dict[str, Any]]:
+    """Reject reserved metadata keys and attach trusted tenant/document IDs."""
+
+    document_metadatas = metadatas if metadatas is not None else [{} for _ in ids]
+    secured_metadatas: list[dict[str, Any]] = []
+
+    for doc_id, metadata in zip(ids, document_metadatas):
+        reserved = RESERVED_VECTOR_METADATA_FIELDS.intersection(metadata.keys())
+        if reserved:
+            raise SecurityError(f"Metadata contains reserved fields: {reserved}")
+
+        secured = dict(metadata)
+        secured["tenant_id"] = tenant_id
+        secured["organon_document_id"] = doc_id
+        secured_metadatas.append(secured)
+
+    return secured_metadatas
+
+
+def extract_clean_metadata(
+    payload: dict[str, Any] | None,
+    *,
+    fallback_id: str,
+) -> tuple[str, str, dict[str, Any]]:
+    """Extract (document_id, document_text, clean_metadata) from a stored payload."""
+
+    meta = dict(payload or {})
+    original_id = str(meta.pop("organon_document_id", fallback_id))
+    document_text = str(meta.pop("organon_document_text", ""))
+    return original_id, document_text, meta
 
 
 def validate_upsert_inputs(

@@ -1,0 +1,108 @@
+# ORGANON Local & Docker Compose Configuration
+# Environment variables are resolved dynamically (${VAR:-default}).
+
+metadata_store:
+  provider: postgresql
+  config:
+    database_url: ${ORGANON_DATABASE_URL}
+
+vector_store:
+  provider: chroma
+  config:
+    host: ${ORGANON_CHROMA_HOST:-localhost}
+    port: 8000
+    collection_name: ${ORGANON_CHROMA_COLLECTION:-organon}
+
+embedding:
+  provider: sentence_transformers
+  config:
+    model_name: sentence-transformers/all-MiniLM-L6-v2
+    device: cpu
+
+llm:
+  provider: openai_compatible
+  config:
+    base_url: ${ORGANON_LLM_BASE_URL:-http://localhost:11434/v1}
+    model: ${ORGANON_LLM_MODEL:-llama3.2}
+    api_key: ${ORGANON_LLM_API_KEY:-ollama}
+    timeout: 30.0
+
+cache:
+  provider: in_memory
+  config:
+    default_ttl_seconds: 300
+    max_entries_per_tenant: 1000
+
+ingestion:
+  chunker:
+    provider: structure_aware
+    config:
+      chunk_size: 800
+      overlap: 100
+  preprocessors:
+    - security_scanner
+    - pii_redaction
+    - text_normalizer
+  max_concurrency: 4
+
+retrieval:
+  mode: hybrid
+  default_top_k: 5
+  oversample_factor: 3
+  reranker:
+    provider: lexical
+    config: {}
+  rerank_depth: 20
+  min_relevance_score: 0.25
+  semantic_cache_enabled: true
+  semantic_cache_threshold: 0.92
+
+security:
+  # Local/Docker Compose default; set true with HTTPS/TLS endpoints in production.
+  require_tls: false
+  redact_query_pii: true
+  redact_query_secrets: true
+  audit_logging: true
+  authentication:
+    provider: api_key
+    config:
+      keys:
+        "${ORGANON_API_KEY:-organon-local-dev-key}":
+          user_id: local-dev
+          tenant_id: default
+          permissions:
+            - "document:read"
+            - "document:write"
+          roles:
+            - "admin"
+  authorization:
+    provider: permissions
+    config: {}
+  resource_authorization:
+    provider: tenant_acl
+    config:
+      rules:
+        - tenant_id: "default"
+          resource_type: "document"
+          resource_id: "*"
+          principal_type: "role"
+          principal_id: "admin"
+          actions:
+            - "document:read"
+            - "document:write"
+
+pipeline:
+  default_temperature: 0.2
+  evaluate_responses: false
+
+observability:
+  enabled: true
+  logging:
+    enabled: true
+    provider: standard
+    config:
+      level: INFO
+  metrics:
+    enabled: true
+    provider: standard
+    config: {}

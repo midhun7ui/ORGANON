@@ -19,6 +19,20 @@ class UserContext:
     permissions: set[str] = field(default_factory=set)
     roles: set[str] = field(default_factory=set)
 
+    def __post_init__(self) -> None:
+        if not isinstance(self.user_id, str) or not self.user_id.strip():
+            raise ValueError("user_id must be a non-empty string.")
+        if not isinstance(self.tenant_id, str) or not self.tenant_id.strip():
+            raise ValueError("tenant_id must be a non-empty string.")
+        if not isinstance(self.permissions, (set, frozenset)):
+            raise ValueError("permissions must be a set or frozenset.")
+        if not all(isinstance(p, str) and p.strip() for p in self.permissions):
+            raise ValueError("Every permission must be a non-empty string.")
+        if not isinstance(self.roles, (set, frozenset)):
+            raise ValueError("roles must be a set or frozenset.")
+        if not all(isinstance(r, str) and r.strip() for r in self.roles):
+            raise ValueError("Every role must be a non-empty string.")
+
 
 class AuthenticationProvider(ABC):
     """Base interface for all ORGANON authentication providers."""
