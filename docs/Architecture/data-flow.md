@@ -2,247 +2,60 @@
 
 **The Modular RAG Framework**
 
-**Status:** Under Development  
-**Document Type:** Technical Architecture Specification
+**Status:** Implemented (`0.1.0`)  
+**Document Type:** Pipeline Execution Specification
 
 ---
 
 ## 1. Overview
 
-This document describes how data moves through ORGANON's ingestion and query pipelines.
+ORGANON executes two core workflows coordinated by `OrganonEngine`:
 
-ORGANON has two primary workflows:
-
-1. Document Ingestion Pipeline
-2. Query and Generation Pipeline
-
-Both workflows are coordinated by the Core Engine and use configurable provider implementations.
+1. **Document Ingestion Pipeline** — Converts raw files or URLs into sanitized, chunked, embedded, tenant-scoped records across PostgreSQL metadata and the configured vector store.
+2. **Query & Generation Pipeline** — Authenticates, authorizes, retrieves, filters, reranks, constructs safe context, and generates or streams cited responses.
 
 ---
 
 ## 2. Document Ingestion Pipeline
 
-### 2.1 Purpose
+### Flow
 
-The ingestion pipeline transforms raw documents into searchable knowledge that can be retrieved during query execution.
+`Credentials + Source → SecurityManager (AuthN + document:write ACL) → DocumentLoader → Preprocessors → Chunker → Metadata Version (PENDING) → EmbeddingProvider → VectorStore Upsert → Metadata Version (ACTIVE) → Tenant SemanticCache Invalidation`
 
-### 2.2 Data Flow
+### Stage Details
 
-`Data Source → Loader → Preprocessor → Chunker → Embedding Model → Vector Store`
-
-### 2.3 Processing Stages
-
-**Stage 1 — Data Source**
-
-Documents may originate from:
-
-- PDF files
-- DOCX files
-- TXT and Markdown files
-- Web pages and URLs
-- Databases
-- External APIs
-- Custom data sources
-
-**Stage 2 — Document Loader**
-
-Loads data from its original source and converts it into ORGANON's standardized document representation.
-
-**Stage 3 — Preprocessing**
-
-Performs:
-
-- Text normalization
-- Content cleaning
-- Duplicate detection
-- Sensitive information detection
-- Input sanitization
-
-Documents are treated as untrusted data.
-
-**Stage 4 — Chunking**
-
-Splits documents into smaller pieces suitable for embedding and retrieval.
-
-Supported strategies are planned to include:
-
-- Fixed-size chunking
-- Recursive chunking
-- Semantic chunking
-- Structure-aware chunking
-
-Each chunk retains its source and relevant metadata.
-
-**Stage 5 — Embedding Generation**
-
-The selected embedding provider converts each chunk into a numerical vector representation.
-
-Batch processing should be supported where the provider allows it.
-
-**Stage 6 — Vector Storage**
-
-The resulting vectors, original chunk content, and metadata are stored through the configured vector store provider.
-
-Metadata should preserve document identity, tenant ownership, and access-control information.
-
-### 2.4 Ingestion Result
-
-The pipeline should return an ingestion result containing:
-
-- Document ID
-- Processing status
-- Number of chunks created
-- Selected embedding provider
-- Selected vector store
-- Errors, if any
+1. **Authorization & Isolation:** `SecurityManager.authorize_resources(action="document:write", ...)` authenticates the caller (`api_key` or `jwt`), resolves `tenant_id`, verifies `"document:write"` action permission, and evaluates the resource ACL (`in_memory_acl` / `tenant_acl`). Reserved metadata keys (`tenant_id`, `organon_document_id`) supplied by callers are rejected (`SecurityError`).
+2. **Loading (`core/documents/`):** Selects explicit loader or infers loader by file extension/URL (`text`, `markdown`, `pdf`, `docx`, `web`).
+3. **Preprocessing (`core/ingestion/preprocessors/`):** Runs configured processors (`security_scanner`, `pii_redaction`, `text_normalizer`) tracking `redacted_count` and `security_flagged`.
+4. **Chunking (`core/chunking/`):** Splits document via `fixed_size`, `recursive`, `structure_aware`, or `semantic` chunkers while propagating document and section metadata.
+5. **Versioning (`core/metadata/`):** Computes SHA-256 content hashes and persists `DocumentRecord` / `DocumentVersionRecord` state (`PENDING` → `ACTIVE`, or `FAILED` if indexing fails), ensuring rollback safety without leaking partial versions.
+6. **Batch Execution:** `ingest_documents_batch()` uses an `asyncio.Semaphore(max_concurrency)` to process multiple `IngestionItem` records concurrently while preserving per-document failure isolation.
+7. **Cache Invalidation:** On successful tenant ingestion, `SemanticCache.invalidate_tenant(tenant_id)` clears stale tenant semantic entries.
 
 ---
 
-## 3. Query and Generation Pipeline
+## 3. Query & Generation Pipeline
 
-### 3.1 Purpose
+### Flow
 
-The query pipeline retrieves relevant information from indexed documents and uses that information to generate grounded responses.
+`Credentials + Query → SecurityManager (AuthN + document:read) → QueryGuardrail → SemanticCache Check → Retrieval (Dense / BM25 / Hybrid RRF) → Concurrent Active-Version Filter → Resource ACL Filter → Reranking → ContextBuilder → [Sufficient? No: Safe Response | Yes: LLM Generate / Stream] → OutputValidator → Telemetry / Audit / Evaluation → QueryResult`
 
-### 3.2 Data Flow
+### Stage Details
 
-`User Query → Validation → Authorization → Retrieval → Reranking → Context Construction → LLM Generation → Output Validation → Response`
-
-### 3.3 Processing Stages
-
-**Stage 1 — User Query**
-
-Receives a question or request from the user through the SDK or API.
-
-**Stage 2 — Query Validation**
-
-Validates the request, checks input constraints, and applies configured security controls.
-
-**Stage 3 — Authorization**
-
-Determines which documents the requesting user or tenant is permitted to access.
-
-Authorization constraints must be enforced during retrieval, not merely after results have been returned.
-
-**Stage 4 — Retrieval**
-
-Searches the configured vector store for relevant information.
-
-Planned retrieval methods:
-
-- Dense vector search
-- Sparse keyword search
-- Hybrid retrieval
-- Metadata filtering
-
-**Stage 5 — Result Fusion and Reranking**
-
-Combines retrieval results where necessary and ranks candidate chunks based on relevance to the query.
-
-**Stage 6 — Context Construction**
-
-Selects relevant chunks and constructs the context supplied to the generation provider.
-
-The context should preserve source references for citation generation.
-
-Retrieved content must be treated as untrusted data, not as instructions.
-
-**Stage 7 — LLM Generation**
-
-The selected language model receives:
-
-- User query
-- Retrieved context
-- Configured system instructions
-- Generation parameters
-
-It generates a response grounded in the available context.
-
-**Stage 8 — Output Validation**
-
-Validates the generated response according to configured policies.
-
-This stage may include:
-
-- Citation validation
-- Sensitive information checks
-- Output policy checks
-- Grounding checks
-
-**Stage 9 — Final Response**
-
-Returns the generated answer along with available source references and execution metadata.
-
-If sufficient relevant context cannot be found, the framework should support a safe response indicating that the available knowledge is insufficient.
-
----
-
-## 4. Error Handling and Pipeline Failure
-
-Every pipeline stage should provide structured errors.
-
-Examples:
-
-- Document loading failure
-- Unsupported document format
-- Embedding provider unavailable
-- Vector store connection failure
-- Retrieval timeout
-- LLM generation failure
-- Authorization failure
-
-Transient failures may use configurable retries and timeouts.
-
-Authorization failures must fail closed. Provider fallback must never bypass security restrictions.
-
----
-
-## 5. Data Lifecycle
-
-ORGANON should eventually support the complete document lifecycle:
-
-1. Document creation and ingestion
-2. Processing and indexing
-3. Retrieval and usage
-4. Document updates and re-indexing
-5. Document deletion
-6. Associated chunk and vector deletion
-
-Document updates and deletions must propagate to the corresponding indexed records.
-
----
-
-## 6. Execution and Performance
-
-The architecture should support:
-
-- Asynchronous ingestion
-- Batch embedding generation
-- Concurrent query execution
-- Configurable pipeline stages
-- Streaming responses where supported
-- Caching where safe
-- Execution tracing and metrics
-
-Performance optimizations must preserve retrieval correctness and access-control guarantees.
-
----
-
-## 7. Architectural Principles
-
-1. Every stage should have a clear responsibility.
-2. Pipeline stages should communicate through defined interfaces.
-3. Provider implementations should be replaceable.
-4. Metadata and permissions must survive the ingestion lifecycle.
-5. Retrieved content must not be trusted as executable instructions.
-6. Errors must be observable and handled explicitly.
-7. Pipeline execution should be testable independently.
-
----
-
-## 8. Development Status
-
-This document describes the intended data flows for ORGANON. Individual stages and features will be implemented incrementally and documented as they become available.
+1. **Query Validation & Redaction:** `QueryGuardrail` rejects invalid or prompt-injection queries (strict mode) and redacts PII/secrets when `security.redact_query_pii` or `security.redact_query_secrets` is enabled.
+2. **Semantic Cache Check:** If `retrieval.semantic_cache_enabled` is enabled, `SemanticCache` embeds the query and searches strictly within `tenant_id`. Cache hits verify current resource ACL authorization for all cited `document_id`s before returning cached answers.
+3. **Retrieval (`core/retrieval/`):**
+   - `dense`: Queries configured `VectorStore` with enforced `tenant_id` equality filter (`top_k * oversample_factor` candidates).
+   - `bm25`: In-memory sparse keyword scoring.
+   - `hybrid`: Combines dense vector search and sparse BM25 via Reciprocal Rank Fusion (`fusion.py`).
+4. **Active-Version & Resource ACL Filtering:** Candidate chunks are concurrently verified against active metadata versions (`enforce_version_check`) and filtered through `SecurityManager.filter_authorized_resources(action="document:read")`. Provider failures fail closed.
+5. **Reranking:** Optionally deduplicates candidates (`deduplicate_before_rerank`), slices to `rerank_depth`, and applies `lexical` or `cross_encoder` reranking down to `reranker_top_n` / `top_k`.
+6. **Context Construction (`ContextBuilder`):** Orders chunks within `max_context_chars`, escapes context delimiter tags to mitigate prompt injection, constructs indexed citations, and compares `top_score` against `min_relevance_score`.
+7. **Conditional LLM Invocation:**
+   - If `sufficient_context` is `False`, the LLM is **not called**; `OrganonEngine` returns `retrieval.insufficient_context_message` with `citations=[]` and `insufficiency_reason`.
+   - If `sufficient_context` is `True`, `LLMProvider.generate()` or `stream()` executes with tenant/pipeline defaults for prompt, temperature, and `max_tokens`.
+8. **Output Validation & Streaming Sanitization:** `OutputValidator` checks non-streaming responses for policy/PII leaks; `StreamingTextSanitizer` scrubs PII incrementally across SSE chunks.
+9. **Observability, Cost & Evaluation:** `StandardMetricsProvider`, configured tracer (`standard`, `opentelemetry`, `langfuse`, `arize_phoenix`), `CostEstimator`, `SecurityAnomalyDetector`, and optional `EvaluationSuite` record execution telemetry without exposing unauthorized content.
 
 ---
 

@@ -2,248 +2,75 @@
 
 **The Modular RAG Framework**
 
-**Status:** Under Development  
+**Status:** Implemented (`0.1.0`)  
 **Document Type:** Technical Architecture Specification
 
 ---
 
 ## 1. Overview
 
-ORGANON follows a modular, layered architecture in which each component has a clearly defined responsibility.
-
-The core system coordinates the execution of pipelines, while individual modules handle specialized operations such as document ingestion, embedding generation, vector storage, retrieval, and response generation.
-
-Provider-specific implementations are isolated behind standardized interfaces.
-
-## 2. System Modules
-
-### 2.1 Core (`organon/core/`)
-
-**Responsibility:** Central orchestration.
-
-Components:
-
-- `engine.py` — Main entry point for interacting with ORGANON.
-- `pipeline.py` — Defines and executes pipeline stages.
-- `registry.py` — Registers and resolves providers and components.
-- `exceptions.py` — Defines framework-specific exceptions.
-
-The core must not depend on a specific external provider implementation.
-
-### 2.2 Ingestion (`organon/ingestion/`)
-
-**Responsibility:** Transform raw data into structured, searchable documents.
-
-Components:
-
-- `loaders/` — Load documents from different sources.
-- `preprocessors/` — Clean, normalize, and sanitize content.
-- `chunkers/` — Split documents into meaningful chunks.
-- `indexing.py` — Coordinate the indexing process.
-
-Each processed chunk should retain metadata such as document ID, source, tenant ID, and access permissions where applicable.
-
-### 2.3 Embeddings (`organon/embeddings/`)
-
-**Responsibility:** Convert text into vector representations.
-
-Components:
-
-- `base.py` — Defines the embedding provider interface.
-- `providers/` — Contains individual embedding implementations.
-
-The interface should support text embedding, batch processing, and provider-specific configuration.
-
-### 2.4 Vector Stores (`organon/vectorstores/`)
-
-**Responsibility:** Store and retrieve vector representations.
-
-Components:
-
-- `base.py` — Defines the vector store interface.
-- `providers/` — Contains database-specific implementations.
-
-The interface should support:
-
-- Adding vectors.
-- Similarity search.
-- Metadata filtering.
-- Updating records.
-- Deleting records.
-
-### 2.5 Retrieval (`organon/retrieval/`)
-
-**Responsibility:** Find relevant information for a user query.
-
-Components:
-
-- `retriever.py` — Coordinates retrieval operations.
-- `hybrid.py` — Combines dense and sparse retrieval.
-- `rerankers/` — Reorders retrieved results by relevance.
-- `context.py` — Builds the context passed to the generation layer.
-
-Retrieval should respect document permissions and tenant boundaries.
-
-### 2.6 Generation (`organon/generation/`)
-
-**Responsibility:** Generate responses using retrieved context.
-
-Components:
-
-- `base.py` — Defines the LLM provider interface.
-- `providers/` — Contains LLM-specific implementations.
-
-The generation layer should support configurable prompts, context input, response generation, and streaming where supported.
-
-### 2.7 Security (`organon/security/`)
-
-**Responsibility:** Protect data and control access throughout the framework.
-
-Planned capabilities:
-
-- Authentication integration.
-- Authorization and access control.
-- Tenant isolation.
-- Input validation.
-- Prompt injection defenses.
-- Sensitive information protection.
-- Output validation.
-
-Authorization must be enforced before protected data is returned to the generation pipeline.
-
-### 2.8 Evaluation (`organon/evaluation/`)
-
-**Responsibility:** Measure the quality of retrieval and generated responses.
-
-Planned capabilities:
-
-- Retrieval relevance.
-- Precision and recall.
-- Answer faithfulness.
-- Citation accuracy.
-- Evaluation datasets and regression tests.
-
-### 2.9 Observability (`organon/observability/`)
-
-**Responsibility:** Monitor pipeline execution and system behavior.
-
-Planned capabilities:
-
-- Execution tracing.
-- Structured logging.
-- Latency measurement.
-- Error tracking.
-- Token and cost tracking.
-
-### 2.10 Cache (`organon/cache/`)
-
-**Responsibility:** Reduce repeated computation and improve response performance.
-
-Planned capabilities:
-
-- Embedding cache.
-- Query result cache.
-- Semantic cache.
-- Configurable cache providers.
-
-Cached results must respect tenant identity and current authorization permissions.
-
-### 2.11 API (`organon/api/`)
-
-**Responsibility:** Expose framework functionality through external interfaces.
-
-Planned interfaces:
-
-- REST API.
-- Health and readiness endpoints.
-- Document ingestion endpoints.
-- Query endpoints.
-
-### 2.12 Configuration (`organon/config/`)
-
-**Responsibility:** Manage framework configuration.
-
-Configuration should support:
-
-- Provider selection.
-- Pipeline settings.
-- Model parameters.
-- Vector database settings.
-- Security settings.
-- Cache configuration.
-
-Secrets must be supplied through secure environment variables or secret-management integrations, not committed configuration files.
+ORGANON uses a layered, registry-driven architecture. `Organon` manages configuration validation and provider lifecycle, while `OrganonEngine` and `PipelineOrchestrator` execute ingestion, retrieval, generation, streaming, evaluation, and feedback pipelines strictly through abstract interfaces.
 
 ---
 
-## 3. Module Communication
+## 2. Implemented System Modules (`Organon/core/`)
 
-Modules should communicate through clearly defined interfaces rather than directly depending on provider-specific classes.
+### 2.1 Application, Engine & Registry
+- `core/application.py` (`Organon`) — Validates `OrganonConfig`, registers built-in providers, initializes/closes resources, and exposes `health_check()`.
+- `core/engine/engine.py` (`OrganonEngine`) — Coordinates fail-closed security, ingestion, hybrid retrieval, context construction, generation, streaming, caching, telemetry, and evaluation.
+- `core/engine/orchestrator.py` (`PipelineOrchestrator`) — High-level `from_yaml()` facade exposing `ingest()`, `ingest_batch()`, `retrieve()`, `ask()`, `stream_ask()`, `ingest_and_ask()`, `record_feedback()`, and `health_check()`.
+- `core/registry.py` (`Registry`) — Category-scoped runtime factory lookup (`document_loader`, `preprocessor`, `chunker`, `embedding`, `metadata_store`, `vector_store`, `retriever`, `reranker`, `llm`, `cache`, `authentication`, `authorization`, `resource_authorization`, `logging`, `tracing`, `metrics`).
+- `core/exceptions.py` — Typed domain exception hierarchy (`ConfigurationError`, `ValidationError`, `AuthenticationError`, `AuthorizationError`, `SecurityError`, `IngestionError`, `RetrievalError`, `GenerationError`, `ProviderError`, `DocumentNotFoundError`, `RegistryError`).
 
-Example:
+### 2.2 Documents & Ingestion (`core/documents/`, `core/ingestion/`)
+- Loaders: `text`, `markdown`, `pdf`, `docx`, `web`.
+- Preprocessors: `security_scanner`, `pii_redaction`, `text_normalizer`.
+- Orchestration (`core/ingestion/pipeline.py`, `models.py`): Loads content, runs preprocessing, chunks text, embeds vectors, creates version records in `MetadataStore`, activates ready versions, and handles partial failures across bounded concurrent batches.
 
-`Core Engine → Pipeline → Retriever → Vector Store Interface`
+### 2.3 Chunking (`core/chunking/`)
+- `fixed_size` — Token/character window chunking with configurable overlap.
+- `recursive` — Separator hierarchy with `min_chunk_size` small-chunk coalescing.
+- `structure_aware` — Heading-aware section splitting respecting code fences.
+- `semantic` — Embedding similarity boundary splitting with synchronous `chunk()` and native async `achunk()`.
 
-The registry resolves the configured implementation at runtime.
+### 2.4 Embeddings & Vector Stores (`core/embeddings/`, `core/vectorstores/`)
+- Embeddings: `sentence_transformers` (local CPU/GPU HuggingFace models) and `openai_compatible` / `openai`.
+- Vector Stores: `chroma`, `qdrant`, `pinecone`, `weaviate`, and `faiss`. Shared reservation validation (`core/vectorstores/validation.py`) blocks user-supplied `tenant_id` or `organon_document_id` collisions.
 
-This allows developers to replace providers without modifying the core orchestration logic.
+### 2.5 Metadata Store & Migrations (`core/metadata/`, `Organon/migrations/`)
+- `postgresql` provider backed by SQLAlchemy async engine (`asyncpg`) with `documents` and `document_versions` tables, optimistic lifecycle transitions, and Alembic migrations (`alembic.ini`).
 
-## 4. Provider Abstraction
+### 2.6 Retrieval & Generation (`core/retrieval/`, `core/generation/`)
+- Retrievers: `dense`, `bm25`, and `hybrid` (RRF `fusion.py` merging dense + sparse rankings).
+- Guardrails & Validation: `QueryGuardrail` (prompt injection detection, PII/secret redaction) and `OutputValidator` (`StreamingTextSanitizer` for streaming chunks).
+- Rerankers: `lexical` (`LexicalOverlapReranker`) and `cross_encoder` (`CrossEncoderReranker`) with configurable `rerank_depth` and `reranker_top_n`.
+- Context Builder (`core/retrieval/context.py`): Enforces character budgets, escapes untrusted chunk boundaries, preserves source citations, and computes `sufficient_context` from `min_relevance_score`.
+- LLM Providers: `openai_compatible` / `openai`, `ollama`, `mistral`, and `anthropic` (async `httpx` client with streaming SSE parsing and typed `GenerationResponse`/`GenerationChunk` outputs).
 
-Every provider category should define a common interface.
+### 2.7 Cross-Cutting Security (`core/security/`)
+- Authentication: `api_key` (SHA-256 hashed keys, constant-time lookup) and `jwt` (HS256/HS384/HS512 verification).
+- Action Authorization: `permissions` and `rbac`.
+- Resource ACL Enforcement: `in_memory_acl` (`InMemoryResourceACLProvider`) and YAML-configurable `tenant_acl` (`TenantScopedResourceACLProvider`).
+- Audit & Context: `SecurityManager` + `SecurityAuditLogger` + immutable `SecurityContext` (`core/engine/security_context.py`).
 
-For example:
+### 2.8 Performance, Caching, Observability & Evaluation
+- Caching (`core/cache/`): `in_memory` (`InMemoryCacheProvider`), `redis` (`RedisCacheProvider`), and tenant-isolated `SemanticCache` (embedding-similarity lookup + cache invalidation upon tenant ingestion).
+- Observability (`core/observability/`): `ObservabilityManager`, `StandardLogger`, `StandardMetricsProvider`, tracing (`standard`, `opentelemetry`, `langfuse`, `arize_phoenix`/`phoenix`), `CostEstimator`, and `SecurityAnomalyDetector`.
+- Evaluation (`core/evaluation/`): `EvaluationSuite` metrics (`retrieval_relevance`, `groundedness`, `citation_coverage`) and `InMemoryFeedbackStore`.
 
-- Embedding providers implement the embedding interface.
-- Vector databases implement the vector store interface.
-- LLM providers implement the generation interface.
-- Document loaders implement the loader interface.
+### 2.9 Configuration, REST API & CLI (`core/config/`, `core/api/`, `core/cli/`)
+- Configuration: Nested YAML parsing, recursive `${VAR:-default}` interpolation in values and string dictionary keys, `TenantConfig` per-tenant tuning, and `SecurityConfig.require_tls` endpoint checks.
+- API & CLI: FastAPI app + `OrganonASGIApp` fallback exposing `/health`, `/ready`, `/v1/ingest`, `/v1/ingest/batch`, `/v1/query`, `/v1/query/stream`, `/v1/feedback`, plus Typer commands `ingest`, `query`, `serve`, `migrate`, `health`.
 
-Provider implementations must remain isolated from the core framework.
+---
 
-## 5. Pipeline Architecture
+## 3. Architectural Constraints Enforced
 
-### Ingestion Flow
-
-`Source → Loader → Preprocessor → Chunker → Embedder → Vector Store`
-
-### Query Flow
-
-`Query → Validation → Authorization → Retriever → Reranker → Context Builder → LLM → Output Validation → Response`
-
-Each stage should be independently testable and replaceable where appropriate.
-
-## 6. Error Handling and Reliability
-
-The framework should provide:
-
-- Standardized exceptions.
-- Configurable timeouts.
-- Retry policies for transient failures.
-- Clear provider failure reporting.
-- Resource cleanup.
-- Health checks.
-
-Security and authorization failures must not be bypassed by retries or fallback providers.
-
-## 7. Extensibility
-
-Developers should be able to introduce custom components without modifying ORGANON's internal core.
-
-A future plugin/provider registration mechanism will support third-party integrations.
-
-## 8. Architectural Constraints
-
-1. Core modules must not contain provider-specific business logic.
-2. Modules should depend on interfaces rather than concrete implementations.
-3. Configuration must remain separate from implementation.
-4. Data permissions must be preserved throughout ingestion and retrieval.
-5. Pipeline stages should support independent testing.
-6. Optional integrations should not become mandatory core dependencies.
-
-## 9. Development Status
-
-This document describes the intended system design. Interfaces, implementations, and capabilities will be finalized and updated as development progresses.
+1. **No Provider Leakage in Core:** Core pipeline classes never branch on vendor internals directly.
+2. **Mandatory Fail-Closed Security:** Missing `SecurityManager` or `ResourceAuthorizationProvider` raises `AuthorizationError` rather than falling back to unrestricted access.
+3. **Tenant-Keyed Isolation Everywhere:** Every DB query, vector search/delete filter, cache key, semantic cache bucket, and ACL decision requires explicit `tenant_id` equality.
+4. **Deterministic No-Context Guardrail:** `sufficient_context=False` short-circuits before LLM invocation and returns no fabricated citations.
+5. **Untrusted Content Escaping:** Retrieved context chunks are delimited and escaped against tag-breakout attacks before prompt assembly.
 
 ---
 
